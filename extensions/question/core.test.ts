@@ -10,6 +10,8 @@ import {
 	formatQuestionResult,
 	isNoteRow,
 	isChatYieldInput,
+	isComposing,
+	COMPOSING_IDLE_MS,
 	type QuestionModalOutcome,
 	shouldSettleModalOnShutdown,
 	summarizeAnswer,
@@ -137,6 +139,16 @@ test("isNoteRow: true only at index optionCount", () => {
 	assert.equal(isNoteRow(3, 3), true);
 	assert.equal(isNoteRow(2, 3), false);
 	assert.equal(isNoteRow(0, 0), true);
+});
+
+test("isComposing: a draft or recent editor input means the user is writing", () => {
+	const idle = { editorText: "", msSinceEditorInput: Infinity };
+	assert.equal(isComposing(idle), false);
+	assert.equal(isComposing({ ...idle, editorText: "half a messa" }), true);
+	// Leftover whitespace is no draft worth protecting.
+	assert.equal(isComposing({ ...idle, editorText: " \n" }), false);
+	assert.equal(isComposing({ ...idle, msSinceEditorInput: COMPOSING_IDLE_MS - 1 }), true);
+	assert.equal(isComposing({ ...idle, msSinceEditorInput: COMPOSING_IDLE_MS }), false);
 });
 
 test("isChatYieldInput: only interactive non-command text while minimized", () => {

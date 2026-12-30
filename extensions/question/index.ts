@@ -6,7 +6,7 @@ import type {
   ExtensionCommandContext,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { Text, truncateToWidth, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
+import { isKeyRelease, Text, truncateToWidth, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { createBackgroundQuestions } from "./background-questions.ts";
 import {
@@ -17,6 +17,7 @@ import {
   continuesToNextQuestion,
   formatBusyQuestionResult,
   isChatYieldInput,
+  isComposing,
   shouldSettleModalOnShutdown,
   type QuestionDetails,
   type TagColor,
@@ -139,11 +140,19 @@ export default function question(pi: ExtensionAPI) {
     pickerController?.abort();
     pickerController = undefined;
   };
+  // Monotonic time of the last keystroke that reached the chat editor; feeds
+  // isComposing (core.ts) when a question arrives.
+  let lastEditorInputAt = -Infinity;
+  let stopEditorInputTracking: (() => void) | undefined;
   const backgrounds = createBackgroundQuestions(pi, {
     blocking: () => active?.controller,
     picking: () => pickerController !== undefined,
     changed: (ctx) => updatePendingWidget(ctx),
   });
+  // Every surface of this extension replaces the chat editor while shown, so
+  // keystrokes then belong to that surface, not to a chat message.
+  const ownsInput = () =>
+    active?.controller.state() === "shown" || backgrounds.shown() || pickerController !== undefined;
   const updatePendingWidget = (ctx: ExtensionContext) => {
     const count = backgrounds.pending().length + (active ? 1 : 0);
     const minimized = active?.controller.state() === "minimized" ||
@@ -344,6 +353,8 @@ export default function question(pi: ExtensionAPI) {
 
   pi.on("session_shutdown", (event, ctx) => {
     runtimeActive = false;
+    stopEditorInputTracking?.();
+    stopEditorInputTracking = undefined;
     dismissPicker();
     presentationEnabled = false;
     clearPresentationTimer();
@@ -483,6 +494,18 @@ export default function question(pi: ExtensionAPI) {
     const branch = ctx.sessionManager.getBranch();
     const loaded = refreshRecoveries(branch);
     backgrounds.restore(ctx);
+    stopEditorInputTracking?.();
+    // Terminal listeners see raw input before the focused component. Input
+    // during another extension's dialog also counts; that errs toward opening
+    // minimized, which only costs the user a /question.
+    stopEditorInputTracking = ctx.mode === "tui"
+      ? ctx.ui.onTerminalInput((data) => {
+        // Key releases (Kitty protocol) also arrive here, e.g. after the Enter
+        // that closed a form; they are not composition.
+        if (!ownsInput() && !isKeyRelease(data)) lastEditorInputAt = performance.now();
+        return undefined;
+      })
+      : undefined;
     presentationEnabled = isStartupPresentation(
       event.reason,
       ctx.sessionManager.getSessionFile(),
@@ -546,8 +569,16 @@ export default function question(pi: ExtensionAPI) {
     parameters: QuestionParamsSchema,
 
     async execute(toolCallId, params, signal, _onUpdate, ctx) {
+      // An arriving question stays minimized while the user writes a chat
+      // message; the pending widget, BEL and /question announce it instead.
+      // Decided before the picker closes: an open picker means the user is in
+      // this extension's UI, not writing a chat message.
+      const show = ctx.mode !== "tui" || ownsInput() || !isComposing({
+        editorText: ctx.ui.getEditorText(),
+        msSinceEditorInput: performance.now() - lastEditorInputAt,
+      });
       if (params.blocking === false && ctx.mode === "tui") {
-        return backgrounds.queue(toolCallId, params, ctx);
+        return backgrounds.queue(toolCallId, params, ctx, show);
       }
       // One question at a time: a second call is rejected deterministically
       // instead of silently replacing the active modal's controller.
@@ -560,6 +591,7 @@ export default function question(pi: ExtensionAPI) {
         backgrounds.park();
       }
       const session = openQuestionModal(ctx, params, {
+        initiallyMinimized: !show,
         onStateChange: () => {
           updatePendingWidget(ctx);
         },

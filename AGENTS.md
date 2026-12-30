@@ -20,7 +20,7 @@ npm pack --dry-run
 
 `blocking` defaults to `true`. A blocking call awaits its modal; chat while minimized moves it to the background (recovered calls are skipped), `Ctrl+C` dismisses it, and an agent abort (Esc, `/new`, quit) moves it to the background so a restart restores it. `blocking: false` persists a background batch and returns immediately. `background-questions.ts` owns multiple background lifetimes and draft-preserving controllers; chat and initiating abort do not settle them. Only answers or dismissals end background batches; dismissals never wake the agent.
 
-`modal.ts` supplies controllers and completion promises; `modal-component.ts` renders one visible dock. `presentation-lifecycle.ts` generation-counts transitions to reject stale callbacks. Blocking questions take initial presentation priority; answering or dismissing opens the next pending batch; `/question` selects among batches. Drafts survive switching, not restart or branch changes.
+`modal.ts` supplies controllers and completion promises; `modal-component.ts` renders one visible dock. `presentation-lifecycle.ts` generation-counts transitions to reject stale callbacks. Blocking questions take initial presentation priority; arrivals stay minimized while the user composes a chat message (`isComposing`); answering or dismissing opens the next pending batch; `/question` selects among batches. Drafts survive switching, not restart or branch changes.
 
 Background persistence is append-only `question-background-v1`, reduced from the active raw branch by `background-state.ts`. Persist pending before acknowledgement and answer before enqueueing its `question-answer` message. Matching persisted messages are delivery evidence. Run end and branch reconstruction clear the in-flight guard; startup, branch reconstruction and the next agent run retry undelivered saved answers without awaiting a question. `message_end` neutralizes wrong-branch or duplicate queued answers and `context` filters them out.
 
@@ -43,7 +43,7 @@ Blocking recovery remains `question-recovery-v1` through `recovery.ts`. Backgrou
 - `modal.ts`, `modal-component.ts`: dock controller and TUI component
 - `presentation-lifecycle.ts`: disposable-presentation state machine
 - `recovery.ts`: recovery records, context repair, startup selection
-- `core.ts`: result formatting, cursor bounds, chat-yield/abort predicates
+- `core.ts`: result formatting, cursor bounds, chat-yield/composing/abort predicates
 - adjacent `*.test.ts` files test the pure modules; `index.test.ts` is the Pi I/O/modal-input integration harness
 
 ## Change rules

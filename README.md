@@ -32,6 +32,7 @@ The user interface:
 - Batch view: list of all questions with the active one below, `Tab`/`Shift+Tab` switch questions, `Enter` advances (submits on the last), `Space` toggles options, typing jumps to the note.
 - `Esc` minimizes the dock. `/question` re-opens it or offers a choice when several batches are pending; an indicator shows the pending count.
 - New background questions open immediately unless another form is already shown. The current form and draft stay intact; a blocking question takes initial presentation priority.
+- While you are writing a chat message (the editor holds a draft, or you typed into it within the last second), arriving questions stay minimized behind the pending indicator, so your keystrokes never land in a question's note.
 - Switching batches preserves drafts during the session.
 - Answering or dismissing a batch opens the next pending one (the one a blocking question displaced first, else the oldest). Minimizing or chatting opens nothing.
 - `Ctrl+C` dismisses the shown batch. The agent learns which questions were dismissed; dismissing never wakes an idle agent. In fullscreen mode the `ctrl+c dismiss · esc minimize` labels in the top border are clickable.

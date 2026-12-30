@@ -28,6 +28,9 @@ function harness(initial: unknown[] = [], enqueue?: (message: any, options: any)
   let picker: string | undefined;
   let widget: any;
   let deferPicker = false;
+  let editorText = "";
+  const terminalListeners = new Set<(data: string) => unknown>();
+  const terminal = (data: string) => { for (const listener of terminalListeners) listener(data); };
   let resolvePicker: ((choice?: string) => void) | undefined;
   const theme = { fg: (_: string, text: string) => text, bold: (text: string) => text, inverse: (text: string) => text };
   const ctx = {
@@ -35,6 +38,11 @@ function harness(initial: unknown[] = [], enqueue?: (message: any, options: any)
     sessionManager: { getBranch: () => branch, buildContextEntries: () => branch, getSessionFile: () => "session.jsonl" },
     ui: {
       setWidget: (_key: string, value: any) => { widget = value; },
+      getEditorText: () => editorText,
+      onTerminalInput: (listener: (data: string) => unknown) => {
+        terminalListeners.add(listener);
+        return () => terminalListeners.delete(listener);
+      },
       notify: (text: string) => notices.push(text),
       select: async (_title: string, choices: string[], options?: {signal?: AbortSignal}) => {
         if (!deferPicker) return choices.find((choice) => choice === picker);
@@ -83,7 +91,11 @@ function harness(initial: unknown[] = [], enqueue?: (message: any, options: any)
     setBranch: (value: unknown[]) => { branch = value; },
     execute: (id: string, value: any, signal = new AbortController().signal) => tool.execute(id, value, signal, undefined, ctx),
     emit: (name: string, value: any = {}) => events.get(name)?.(value, ctx),
-    key: (key: string) => { assert.ok(current); current.component.handleInput?.(key); },
+    // Like pi, raw terminal listeners see every keystroke before the focused component.
+    key: (key: string) => { assert.ok(current); terminal(key); current.component.handleInput?.(key); },
+    typeInEditor: (text: string) => { assert.equal(current, undefined); terminal(text); editorText += text; },
+    setEditorText: (text: string) => { editorText = text; },
+    terminal,
     mouse: (event: any) => { assert.ok(current); return current.component.handleMouse?.({ button: "left", y: 0, width: 100, ...event }); },
     render: () => current?.component.render(100).join("\n"),
     choose: async (choice: string) => { picker = choice; await command.handler("", ctx); },
@@ -364,6 +376,66 @@ test("chat while a live blocking question is minimized moves it, with its draft,
   h.key("\r"); await flush();
   assert.equal(h.sent.length, 1);
   assert.match(h.sent[0].content, /answered[\s\S]*kept draft/);
+  h.emit("session_shutdown", { reason: "reload" });
+});
+
+test("questions arriving while the user composes a chat message stay minimized", async () => {
+  const h = harness();
+  await h.emit("session_start", { reason: "reload" }); await flush();
+  // An untouched leftover draft alone keeps the editor focus.
+  h.setEditorText("half a messa");
+  const blocking = h.execute("blocking", params("Blocking?"));
+  await flush();
+  assert.equal(h.visible(), 0, "the editor keeps its input");
+  assert.match(h.widget()!, /chatting moves the blocking one to background/);
+  // A background arrival would otherwise re-show the minimized blocking one.
+  await h.execute("background", { ...params("Background?"), blocking: false });
+  assert.equal(h.visible(), 0);
+  await h.emit("input", { source: "interactive", text: "half a message" });
+  assert.equal((await blocking).details.backgrounded, true);
+  h.emit("session_shutdown", { reason: "reload" });
+});
+
+test("recent editor keystrokes count as composing, keystrokes into the dock do not", async () => {
+  const typing = harness();
+  await typing.emit("session_start", { reason: "reload" }); await flush();
+  typing.typeInEditor("h");
+  typing.setEditorText("");
+  const minimized = typing.execute("blocking", params("Blocking?"));
+  await flush();
+  assert.equal(typing.visible(), 0);
+  await typing.reopen();
+  typing.key("\r");
+  assert.deepEqual((await minimized).details.answers, [["Yes"]]);
+  typing.emit("session_shutdown", { reason: "reload" });
+
+  const answering = harness();
+  await answering.emit("session_start", { reason: "reload" }); await flush();
+  await answering.execute("background", { ...params("Background?"), blocking: false });
+  await answering.reopen();
+  answering.key("\r");
+  await flush();
+  assert.equal(answering.visible(), 0);
+  // The Enter that answered the batch, and its Kitty key release arriving after
+  // the dock closed, are form input, not chat composition.
+  answering.terminal("\x1b[13;1:3u");
+  const shown = answering.execute("blocking", params("Blocking?"));
+  await flush();
+  assert.match(answering.render()!, /Blocking\?/);
+  answering.key("\r");
+  await shown;
+  answering.emit("session_shutdown", { reason: "reload" });
+});
+
+test("answering a batch opens the next one even with a chat draft", async () => {
+  const h = harness();
+  await h.emit("session_start", { reason: "reload" }); await flush();
+  await h.execute("first", { ...params("First?"), blocking: false });
+  await h.execute("second", { ...params("Second?"), blocking: false });
+  h.setEditorText("unsent draft");
+  h.key("\r");
+  await flush();
+  assert.match(h.render()!, /Second\?/);
   h.emit("session_shutdown", { reason: "reload" });
 });
 

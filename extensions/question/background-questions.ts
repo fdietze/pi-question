@@ -125,9 +125,12 @@ export function createBackgroundQuestions(pi: ExtensionAPI, hooks: {
     pending, shown, show, minimize,
     batches: () => batches,
     callIds: () => new Set([...batches.values()].map((b) => b.pending.toolCallId)),
-    queue(toolCallId: string, params: QuestionParams, ctx: ExtensionContext) {
+    // show=false: the user is writing a chat message (index.ts execute). Only
+    // arrivals check this; continuations after an answer and branch restores
+    // follow the user's own form or tree action.
+    queue(toolCallId: string, params: QuestionParams, ctx: ExtensionContext, show: boolean) {
       persistPending(toolCallId, params);
-      autoShow(ctx);
+      if (show) autoShow(ctx);
       hooks.changed(ctx);
       return queuedQuestionResult();
     },

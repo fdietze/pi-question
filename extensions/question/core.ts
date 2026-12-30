@@ -256,6 +256,29 @@ export function isChatYieldInput(eligibility: ChatYieldInput): boolean {
 	);
 }
 
+/** How long after the last keystroke into the chat editor the user still
+ * counts as composing. It spans ordinary pauses between keystrokes. */
+export const COMPOSING_IDLE_MS = 1000;
+
+export interface ComposingSignals {
+	/** The chat editor's current text. */
+	editorText: string;
+	/** Milliseconds since the last keystroke that reached the chat editor. */
+	msSinceEditorInput: number;
+}
+
+/** Whether the user is writing a chat message right now. An arriving question
+ * then opens minimized (index.ts execute): a shown dock would take
+ * the editor's input, so the next keystrokes would land in the note and Enter
+ * would submit the focused option. A draft is the deterministic signal; recent
+ * editor input also covers the first keystrokes into an empty editor. */
+export function isComposing(signals: ComposingSignals): boolean {
+	return (
+		signals.editorText.trim().length > 0 ||
+		signals.msSinceEditorInput < COMPOSING_IDLE_MS
+	);
+}
+
 /** What Esc does in a question dock.
  *
  * A minimizable modal hides and hands input back to the chat editor. A modal
