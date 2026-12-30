@@ -30,6 +30,7 @@ For example:
 The user interface:
 
 - Batch view: list of all questions with the active one below, `Tab`/`Shift+Tab` switch questions, `Enter` advances (submits on the last), `Space` toggles options, typing jumps to the note.
+- Long context scrolls with `Ctrl+PgUp`/`Ctrl+PgDn` (and the mouse wheel in fullscreen mode), so the questions and the note fit on screen in pi's usual layout.
 - `Esc` minimizes the dock. `/question` re-opens it or offers a choice when several batches are pending; an indicator shows the pending count.
 - New background questions open immediately unless another form is already shown. The current form and draft stay intact; a blocking question takes initial presentation priority.
 - While you are writing a chat message (the editor holds a draft, or you typed into it within the last second), arriving questions stay minimized behind the pending indicator, so your keystrokes never land in a question's note.

@@ -3,6 +3,7 @@
 import { getMarkdownTheme, Theme } from "@earendil-works/pi-coding-agent";
 import {
   Editor,
+  getKeybindings,
   type Component,
   type EditorTheme,
   type TuiMouseEvent,
@@ -17,6 +18,7 @@ import {
 } from "@earendil-works/pi-tui";
 import {
   clampCursor,
+  contextViewport,
   escapeAction,
   formatBatchResult,
   isNoteRow,
@@ -72,6 +74,13 @@ export function createQuestionModalComponent(
   // width but no state change, so the cache must also invalidate on width
   // change — otherwise stale lines persist until the next keypress.
   let cachedWidth: number | undefined;
+  // Terminal height the cache was built at: the context viewport depends on it.
+  let cachedRows: number | undefined;
+  // First shown context line; render() clamps it (contextViewport in core.ts).
+  let contextScrollTop = 0;
+  // Shown context rows and whether some are hidden, as of the last render.
+  let contextHeight = 0;
+  let contextClipped = false;
   // The context is agent-written prose, often with lists, code and emphasis, so
   // it renders as markdown in pi's active markdown theme. Markdown keeps its own
   // per-width cache; it only needs invalidating when the theme changes.
@@ -169,6 +178,18 @@ export function createQuestionModalComponent(
     // works while editing the note.
     if (matchesKey(data, Key.ctrl("c"))) {
       actions.dismiss();
+      return;
+    }
+    // Page keys scroll the context: ↑/↓ already move between options, and the
+    // one-line note has no use for them. pi's tui.editor.pageUp/pageDown
+    // actions (like pi's Editor) cover plain and Ctrl+PgUp/PgDn and respect
+    // remapping; fullscreen pi consumes plain PgUp/PgDn for the transcript
+    // before focused components see them, so the dock advertises Ctrl.
+    const kb = getKeybindings();
+    const pageUp = kb.matches(data, "tui.editor.pageUp");
+    if (pageUp || kb.matches(data, "tui.editor.pageDown")) {
+      const page = Math.max(1, contextHeight - 1);
+      scrollContext(pageUp ? -page : page);
       return;
     }
     // Tab / Shift+Tab switch the active question (options swap). Intercepted
@@ -333,9 +354,16 @@ export function createQuestionModalComponent(
     return `${border} ${labels} ${theme.fg("accent", "─")}`;
   }
 
-  // Header clicks (pi fullscreen mode only). A press claims the gesture so pi
-  // routes the matching click here; the click runs the action.
+  // Header clicks and context wheel scrolling (pi fullscreen mode only). A
+  // press claims the gesture so pi routes the matching click here; the click
+  // runs the action.
   function handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+    // The wheel scrolls hidden context; otherwise pi scrolls the transcript.
+    if (event.type === "wheel") {
+      if (!contextClipped) return undefined;
+      scrollContext(event.wheelDelta ?? 0);
+      return { handled: true };
+    }
     if (event.y !== 0 || event.button !== "left") return undefined;
     const target = headerLayout(event.width).targets.find(
       (t) => event.x >= t.from && event.x < t.to,
@@ -347,16 +375,47 @@ export function createQuestionModalComponent(
       : undefined;
   }
 
+  function scrollContext(lines: number) {
+    contextScrollTop += lines;
+    refresh();
+  }
+
+  // The agent's background for the user, so the batch is answerable without
+  // the chat (background batches are often answered much later). Long context
+  // scrolls in a viewport so the questions and the note stay on screen in
+  // pi's usual layout.
+  function renderContext(width: number, otherDockLines: number): string[] {
+    if (!contextMarkdown) return [];
+    const context = contextMarkdown.render(width);
+    const view = contextViewport(
+      context.length,
+      otherDockLines,
+      tui.terminal.rows,
+      contextScrollTop,
+    );
+    contextScrollTop = view.start;
+    contextHeight = view.end - view.start;
+    contextClipped = view.clipped;
+    const separator = view.clipped
+      ? truncateToWidth(
+          theme.fg(
+            "dim",
+            ` ↕ context lines ${view.start + 1}–${view.end} of ${context.length} · Ctrl+PgUp/PgDn scroll`,
+          ),
+          width,
+        )
+      : "";
+    return [...context.slice(view.start, view.end), separator];
+  }
+
   function render(width: number): string[] {
-    if (cachedLines && cachedWidth === width) return cachedLines;
-    const lines: string[] = [];
-    lines.push(truncateToWidth(renderHeader(width), width));
-    // The agent's background for the user, so the batch is answerable without
-    // the chat (background batches are often answered much later).
-    if (contextMarkdown) {
-      lines.push(...contextMarkdown.render(width));
-      lines.push("");
+    const rows = tui.terminal.rows;
+    if (cachedLines && cachedWidth === width && cachedRows === rows) {
+      return cachedLines;
     }
+    // Everything below the context; rendered first because its height sizes
+    // the context viewport.
+    const lines: string[] = [];
 
     if (multi) {
       // Count banner.
@@ -453,9 +512,11 @@ export function createQuestionModalComponent(
       truncateToWidth(theme.fg("accent", "─".repeat(width)), width),
     );
 
-    cachedLines = lines;
+    const header = truncateToWidth(renderHeader(width), width);
+    cachedLines = [header, ...renderContext(width, 1 + lines.length), ...lines];
     cachedWidth = width;
-    return lines;
+    cachedRows = rows;
+    return cachedLines;
   }
 
   return {

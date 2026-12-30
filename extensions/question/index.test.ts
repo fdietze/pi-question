@@ -344,6 +344,30 @@ test("context is shown above the questions and not echoed in the result", async 
   assert.doesNotMatch(result.content[0].text, /release day/);
 });
 
+test("long context scrolls so the questions and the note stay on screen", async () => {
+  const h = harness();
+  const context = Array.from({ length: 60 }, (_, i) => `line ${i + 1}`).join("\n\n");
+  const pending = h.execute("long", { context, ...params("Ship?") });
+  await flush();
+  const lines = () => h.render()!.split("\n");
+  // Harness terminal: 40 rows, minus pi's chrome.
+  assert.ok(lines().length <= 40 - 7, `dock has ${lines().length} rows`);
+  assert.match(h.render()!, /Ship\?[\s\S]*Note:/);
+  assert.match(h.render()!, / line 1 /);
+  assert.match(h.render()!, /context lines 1–\d+ of 119 · Ctrl\+PgUp\/PgDn scroll/);
+  // Ctrl variants: fullscreen pi consumes plain PgUp/PgDn before the dock.
+  h.key("\x1b[6;5~"); // Ctrl+PgDn
+  assert.doesNotMatch(h.render()!, / line 1 /);
+  h.mouse({ type: "wheel", button: "none", wheelDelta: 999 });
+  assert.match(h.render()!, / line 60 /);
+  assert.match(h.render()!, /of 119/);
+  h.key("\x1b[5;5~"); // Ctrl+PgUp
+  assert.doesNotMatch(h.render()!, / line 60 /);
+  assert.ok(lines().length <= 40 - 7);
+  h.key("\r");
+  assert.deepEqual((await pending).details.answers, [["Yes"]]);
+});
+
 test("context renders as markdown", async () => {
   const h = harness();
   const pending = h.execute("md", { context: "Pick **one** of:\n\n- `alpha`\n- beta", ...params("Ship?") });

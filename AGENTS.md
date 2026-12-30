@@ -43,7 +43,7 @@ Blocking recovery remains `question-recovery-v1` through `recovery.ts`. Backgrou
 - `modal.ts`, `modal-component.ts`: dock controller and TUI component
 - `presentation-lifecycle.ts`: disposable-presentation state machine
 - `recovery.ts`: recovery records, context repair, startup selection
-- `core.ts`: result formatting, cursor bounds, chat-yield/composing/abort predicates
+- `core.ts`: result formatting, cursor bounds, context viewport, chat-yield/composing/abort predicates
 - adjacent `*.test.ts` files test the pure modules; `index.test.ts` is the Pi I/O/modal-input integration harness
 
 ## Change rules

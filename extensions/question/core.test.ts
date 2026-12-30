@@ -2,6 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
 	clampCursor,
+	contextViewport,
+	MIN_CONTEXT_ROWS,
+	PI_CHROME_ROWS,
 	continuesToNextQuestion,
 	createOutcomeLatch,
 	escapeAction,
@@ -270,4 +273,20 @@ test("continuesToNextQuestion: only finishing a batch at the form continues", ()
 	for (const kind of ["cancelled", "skipped", "backgrounded"] as const) {
 		assert.equal(continuesToNextQuestion({ kind }), false);
 	}
+});
+
+test("contextViewport: context fitting beside the questions is shown whole", () => {
+	// 40 rows - chrome - 10 dock lines - 1 separator = 22 context rows.
+	const rows = 40;
+	const free = rows - PI_CHROME_ROWS - 10 - 1;
+	assert.deepEqual(contextViewport(free, 10, rows, 5), { start: 0, end: free, clipped: false });
+	assert.deepEqual(contextViewport(free + 1, 10, rows, 0), { start: 0, end: free, clipped: true });
+});
+
+test("contextViewport: clamps scrolling and keeps a minimum height", () => {
+	assert.deepEqual(contextViewport(100, 10, 40, -4), { start: 0, end: 22, clipped: true });
+	assert.deepEqual(contextViewport(100, 10, 40, 999), { start: 78, end: 100, clipped: true });
+	// Questions taller than the terminal still leave a few context rows.
+	assert.deepEqual(contextViewport(100, 60, 40, 0), { start: 0, end: MIN_CONTEXT_ROWS, clipped: true });
+	assert.deepEqual(contextViewport(MIN_CONTEXT_ROWS, 60, 40, 0), { start: 0, end: MIN_CONTEXT_ROWS, clipped: false });
 });

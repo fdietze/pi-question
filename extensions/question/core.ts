@@ -223,6 +223,45 @@ export function isNoteRow(cursor: number, optionCount: number): boolean {
 	return cursor === optionCount;
 }
 
+/** Terminal rows pi's own chrome usually occupies beside the question dock:
+ * the fullscreen transcript minimum (1), status (0 or 2), widget spacer and
+ * pending widget (2), footer (2, or 3 with an extension status). Margin of
+ * Safety: overestimating only shortens the context viewport; underestimating
+ * clips the dock's bottom, which pi partly absorbs by shrinking its chrome.
+ * Large widgets from other extensions or many queued messages exceed it. */
+export const PI_CHROME_ROWS = 7;
+/** Context rows that stay visible however tall the questions are. */
+export const MIN_CONTEXT_ROWS = 3;
+
+/** The slice of the rendered context the dock shows: lines [start, end). */
+export interface ContextViewport {
+	start: number;
+	end: number;
+	/** Some context lines are hidden, so the dock shows a scroll indicator. */
+	clipped: boolean;
+}
+
+/** Fits the agent's context into the rows the questions leave free, so the
+ * questions and the note stay on screen in pi's usual layout (like pi's Editor, a component
+ * sizes itself from the terminal height because pi passes it no height).
+ * `contextLines` excludes the separator row after the context, which a clipped
+ * viewport reuses for its scroll indicator. `scrollTop` may be out of range;
+ * the result is clamped, so callers store `start` back. */
+export function contextViewport(
+	contextLines: number,
+	otherDockLines: number,
+	terminalRows: number,
+	scrollTop: number,
+): ContextViewport {
+	const height = Math.max(
+		MIN_CONTEXT_ROWS,
+		terminalRows - PI_CHROME_ROWS - otherDockLines - 1,
+	);
+	if (contextLines <= height) return { start: 0, end: contextLines, clipped: false };
+	const start = Math.max(0, Math.min(scrollTop, contextLines - height));
+	return { start, end: start + height, clipped: true };
+}
+
 export interface ChatYieldInput {
 	/** The active question modal is minimized according to its run lifecycle,
 	 * independent of any disposable dock component. */
